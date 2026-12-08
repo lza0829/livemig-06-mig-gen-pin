@@ -16,5 +16,13 @@ def connect() -> sqlite3.Connection:
     return con
 
 
+def 锁连() -> sqlite3.Connection:
+    """同票写连接：立即拿写锁，真双线程对撞时在此排队，靠 CAS 只放行一笔。"""
+    con = connect()
+    con.execute("PRAGMA busy_timeout=5000")
+    con.execute("BEGIN IMMEDIATE")
+    return con
+
+
 def rows(con: sqlite3.Connection, sql: str, args=()) -> list[dict]:
     return [dict(r) for r in con.execute(sql, args).fetchall()]

@@ -229,6 +229,41 @@ tr:last-child td { border-bottom: 0; }
   font-size: 1.25rem;
 }
 
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+.badge.pass { background: rgba(31,111,91,0.14); color: var(--ok); }
+.badge.fail { background: rgba(181,74,42,0.14); color: var(--bad); }
+.badge.none { background: var(--paper2); color: var(--muted); }
+.badges { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }
+.badge-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: rgba(255,248,239,0.72);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 0.9rem;
+}
+.badge-row.big { margin-bottom: 16px; }
+.badge-row .stations { color: var(--muted); font-size: 0.84rem; }
+h3.sub {
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  color: var(--stage);
+  margin: 22px 0 10px;
+}
+.stations-sheet { margin-top: 16px; }
+
 @media (max-width: 960px) {
   .app { grid-template-columns: 1fr; }
   .hero {

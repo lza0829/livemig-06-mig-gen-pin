@@ -4,6 +4,16 @@ import json
 from pathlib import Path
 
 from app.db import connect, rows
+from app.modules.迁程世代钉 import (
+    半写加代,
+    同票加代,
+    抽加代证,
+    扫缺口,
+    清残,
+    置钉,
+    补代再扫,
+    门闸,
+)
 from app.seed import 预置目录, 初始化库
 
 
@@ -22,8 +32,11 @@ def 总览() -> dict:
         "切轨": rows(con, "SELECT * FROM 切轨窗 ORDER BY 窗号"),
         "认领": rows(con, "SELECT * FROM 认领席 ORDER BY 席号"),
         "页差": rows(con, "SELECT * FROM 页差帘 ORDER BY 帘号"),
+        "加代证": rows(con, "SELECT * FROM 加代证 ORDER BY 程号,新代"),
+        "缺口账": rows(con, "SELECT * FROM 缺口账 ORDER BY 程号,缺口代"),
         "空桩": [r["名"] for r in rows(con, "SELECT 名 FROM 空桩名录 ORDER BY 名")],
         "迁成核": 迁成核(con),
+        "门闸": [门闸(con, r["程号"]) for r in rows(con, "SELECT 程号 FROM 迁程条 ORDER BY 程号")],
     }
     con.close()
     return out
@@ -49,7 +62,16 @@ def 迁成核(con=None) -> dict:
     切轨已合 = bool(窗 and 窗[0]["态"] == "合")
     席 = rows(con, "SELECT * FROM 认领席 WHERE 程号=? ORDER BY 席号 DESC LIMIT 1", (程号,))
     对端已起 = bool(席 and 席[0]["态"] == "起")
-    通过 = 预拷已入 and 追赶收敛 and 切轨已合 and 对端已起
+    四票 = 预拷已入 and 追赶收敛 and 切轨已合 and 对端已起
+    # 加代门闸：无加代证时迁程眉代徽禁亮，半跳不算世代推进完成，核代位不得单独往前跳
+    闸 = 门闸(con, 程号)
+    代徽亮 = 闸["亮"]
+    通过 = 四票 and 代徽亮
+    原因 = []
+    if not 四票:
+        原因.append("迁程未齐：需预拷→收敛→切轨合→对端起")
+    if not 代徽亮:
+        原因.append("代徽禁亮:" + ";".join(闸["原因"]))
     out = {
         "通过": 通过,
         "程号": 程号,
@@ -57,7 +79,10 @@ def 迁成核(con=None) -> dict:
         "追赶收敛": 追赶收敛,
         "切轨已合": 切轨已合,
         "对端已起": 对端已起,
-        "原因": "" if 通过 else "迁程未齐：需预拷→收敛→切轨合→对端起",
+        "代徽亮": 代徽亮,
+        "世代": 闸["世代"],
+        "站": 闸["站"],
+        "原因": "；".join(原因),
     }
     if own:
         con.close()
@@ -66,8 +91,9 @@ def 迁成核(con=None) -> dict:
 
 def 迁面卸净() -> dict:
     con = connect()
-    for t in ("页差帘", "认领席", "切轨窗", "脏页环", "预拷流水", "迁程条", "客机档"):
+    for t in ("缺口账", "加代证", "页差帘", "认领席", "切轨窗", "脏页环", "预拷流水", "迁程条", "客机档"):
         con.execute(f"DELETE FROM {t}")
+    con.execute("DELETE FROM 元 WHERE 键 LIKE '核代位:%' OR 键 LIKE '加代钉:%'")
     gen = int(con.execute("SELECT 值 FROM 元 WHERE 键='迁面世代'").fetchone()["值"]) + 1
     con.execute("UPDATE 元 SET 值=? WHERE 键='迁面世代'", (str(gen),))
     con.commit()
@@ -84,7 +110,7 @@ def 纳入客机() -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     for g in data:
         con.execute(
-            "INSERT INTO 客机档(机号,名文,内存页估,态) VALUES (?,?,?,?)",
+            "INSERT INTO 客机档(机号,名文,内存页估,态,世代) VALUES (?,?,?,?,1)",
             (g["机号"], g["名文"], int(g["内存页估"]), "闲"),
         )
     con.commit()
@@ -107,19 +133,25 @@ def 开迁程(机号: str = "机甲", 源宿: str = "宿甲", 对端宿: str = "
         return {"ok": False, "err": "同机已有未完迁程"}
     程号 = _next(con, "程", "迁程条", "程号")
     页 = int(g[0]["内存页估"])
+    客代 = int(g[0]["世代"])
     con.execute(
-        "INSERT INTO 迁程条(程号,机号,源宿,对端宿,世代,态) VALUES (?,?,?,?,1,?)",
-        (程号, 机号, 源宿, 对端宿, "预拷"),
+        "INSERT INTO 迁程条(程号,机号,源宿,对端宿,世代,态) VALUES (?,?,?,?,?,?)",
+        (程号, 机号, 源宿, 对端宿, 客代, "预拷"),
     )
     con.execute("UPDATE 客机档 SET 态='迁中' WHERE 机号=?", (机号,))
     流水号 = _next(con, "流", "预拷流水", "流水号")
     con.execute(
-        "INSERT INTO 预拷流水(流水号,程号,轮次,页数,字节估) VALUES (?,?,?,?,?)",
-        (流水号, 程号, 1, 页, 页 * 4096),
+        "INSERT INTO 预拷流水(流水号,程号,轮次,页数,字节估,世代) VALUES (?,?,?,?,?,?)",
+        (流水号, 程号, 1, 页, 页 * 4096, 客代),
+    )
+    # 迁成核代位与眉同代落钉，不得漂开
+    con.execute(
+        "INSERT INTO 元(键,值) VALUES (?,?)",
+        (f"核代位:{程号}", str(客代)),
     )
     con.commit()
     con.close()
-    return {"ok": True, "程号": 程号, "流水号": 流水号}
+    return {"ok": True, "程号": 程号, "流水号": 流水号, "世代": 客代}
 
 
 def 追赶一轮(程号: str | None = None) -> dict:
@@ -194,6 +226,7 @@ def 对端认领起卷(程号: str | None = None) -> dict:
     程 = rows(con, "SELECT * FROM 迁程条 WHERE 程号=?", (程号,))[0]
     预 = rows(con, "SELECT * FROM 预拷流水 WHERE 程号=? ORDER BY 轮次 DESC LIMIT 1", (程号,))[0]
     环 = rows(con, "SELECT * FROM 脏页环 WHERE 程号=? ORDER BY 迭代 DESC LIMIT 1", (程号,))[0]
+    今代 = int(程["世代"])
     源页 = int(预["页数"])
     对端页 = 源页 - int(环["脏页数"])  # 追赶后对端已齐主体；差数记脏页
     席号 = _next(con, "席", "认领席", "席号")
@@ -203,9 +236,10 @@ def 对端认领起卷(程号: str | None = None) -> dict:
         (席号, 程号, 卷号, "起"),
     )
     帘号 = _next(con, "帘", "页差帘", "帘号")
+    # 页差帘落当前代，字节估按当前代重估（差数*页字节），不许残留旧代估值
     con.execute(
-        "INSERT INTO 页差帘(帘号,程号,源页账,对端页账,差数) VALUES (?,?,?,?,?)",
-        (帘号, 程号, 源页, 对端页, abs(源页 - 对端页)),
+        "INSERT INTO 页差帘(帘号,程号,源页账,对端页账,差数,世代,字节估) VALUES (?,?,?,?,?,?,?)",
+        (帘号, 程号, 源页, 对端页, abs(源页 - 对端页), 今代, abs(源页 - 对端页) * 4096),
     )
     con.execute("UPDATE 迁程条 SET 态='成' WHERE 程号=?", (程号,))
     con.commit()
@@ -228,3 +262,45 @@ def 零一主链() -> dict:
         return c
     d = 对端认领起卷(a["程号"])
     return {"ok": True, "开迁": a, "追赶": b, "切轨": c, "认领": d, "迁成核": d.get("迁成核")}
+
+
+# ---------------- 加代（generation pin）服务面 ----------------
+
+def 加代门闸(程号: str | None = None) -> dict:
+    con = connect()
+    闸 = 门闸(con, 程号)
+    con.close()
+    return 闸
+
+
+def 同票提交加代(程号: str, 新代: int | None = None) -> dict:
+    return 同票加代(程号, 新代)
+
+
+def 置加代钉(程号: str, 新代: int) -> dict:
+    con = connect()
+    程 = rows(con, "SELECT 世代 FROM 迁程条 WHERE 程号=?", (程号,))
+    con.close()
+    if not 程:
+        return {"ok": False, "err": "加代-无迁程"}
+    return 置钉(程号, int(程[0]["世代"]), 新代)
+
+
+def 落缺口再扫(程号: str) -> dict:
+    return 扫缺口(程号)
+
+
+def 补缺口再扫(程号: str) -> dict:
+    return 补代再扫(程号)
+
+
+def 清半写残(程号: str) -> dict:
+    return 清残(程号)
+
+
+def 抽证(程号: str, 新代: int | None = None) -> dict:
+    return 抽加代证(程号, 新代)
+
+
+def 半写种子(程号: str, 目标代: int, 只改: str = "客机档") -> dict:
+    return 半写加代(程号, 目标代, 只改)

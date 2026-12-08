@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app import service
 
@@ -16,6 +16,22 @@ class 开迁体(BaseModel):
 
 class 程号体(BaseModel):
     程号: str | None = None
+
+
+class 加代体(BaseModel):
+    程号: str
+    新代: int | None = None
+
+
+class 钉体(BaseModel):
+    程号: str
+    新代: int
+
+
+class 半写体(BaseModel):
+    程号: str
+    目标代: int
+    只改: str = "客机档"
 
 
 @api.get("/健康")
@@ -66,3 +82,45 @@ def 对端认领起卷(body: 程号体 = 程号体()):
 @api.post("/零一主链")
 def 零一主链():
     return service.零一主链()
+
+
+# ---------------- 加代（generation pin） ----------------
+
+@api.get("/加代门闸")
+def 加代门闸(程号: str | None = None):
+    return service.加代门闸(程号)
+
+
+@api.post("/同票加代")
+def 同票加代(body: 加代体):
+    return service.同票提交加代(body.程号, body.新代)
+
+
+@api.post("/置加代钉")
+def 置加代钉(body: 钉体):
+    return service.置加代钉(body.程号, body.新代)
+
+
+@api.post("/扫缺口")
+def 扫缺口(body: 程号体):
+    return service.落缺口再扫(body.程号)
+
+
+@api.post("/补代再扫")
+def 补代再扫(body: 程号体):
+    return service.补缺口再扫(body.程号)
+
+
+@api.post("/清残")
+def 清残(body: 程号体):
+    return service.清半写残(body.程号)
+
+
+@api.post("/抽证")
+def 抽证(body: 加代体):
+    return service.抽证(body.程号, body.新代)
+
+
+@api.post("/半写种子")
+def 半写种子(body: 半写体):
+    return service.半写种子(body.程号, body.目标代, body.只改)
